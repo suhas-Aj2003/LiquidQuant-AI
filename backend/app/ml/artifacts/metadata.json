@@ -1,0 +1,64 @@
+{
+  "model_version": "v1.0.0",
+  "trained_at": "2026-12-02T17:50:05.631500+00:00",
+  "horizon_days": 5,
+  "sequence_length": 15,
+  "feature_columns": [
+    "ret_1d",
+    "ret_5d",
+    "ret_10d",
+    "sma_ratio",
+    "ema_ratio",
+    "rsi_norm",
+    "macd_norm",
+    "bb_pos",
+    "atr_pct",
+    "vol_20",
+    "vwap_diff",
+    "vol_ratio"
+  ],
+  "training_symbols": [
+    "RELIANCE.NS",
+    "TCS.NS",
+    "HDFCBANK.NS",
+    "INFY.NS",
+    "ICICIBANK.NS",
+    "SBIN.NS",
+    "ITC.NS",
+    "LT.NS"
+  ],
+  "train_samples": 7560,
+  "test_samples": 1896,
+  "metrics": {
+    "Random Forest": {
+      "mae": 0.02915,
+      "rmse": 0.03909,
+      "mape": 104.91,
+      "directional_accuracy": 45.25
+    },
+    "XGBoost": {
+      "mae": 0.0295,
+      "rmse": 0.03952,
+      "mape": 107.79,
+      "directional_accuracy": 46.1
+    },
+    "LSTM": {
+      "mae": 0.03101,
+      "rmse": 0.041,
+      "mape": 119.78,
+      "directional_accuracy": 47.97
+    },
+    "Linear Regression": {
+      "mae": 0.02901,
+      "rmse": 0.03876,
+      "mape": 101.53,
+      "directional_accuracy": 45.04
+    }
+  },
+  "residual_std": {
+    "Random Forest": 0.03893,
+    "XGBoost": 0.03941,
+    "LSTM": 0.04063,
+    "Linear Regression": 0.03852
+  }
+}
