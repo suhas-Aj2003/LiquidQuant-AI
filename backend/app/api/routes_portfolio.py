@@ -75,12 +75,20 @@ def run_optimization(req: PortfolioOptimizeRequest, db: Session = Depends(get_db
 
 
 @router.get("/virtual")
-def get_virtual_portfolio(portfolio_id: int | None = None, db: Session = Depends(get_db)):
-    return get_virtual_portfolio_summary(db, portfolio_id=portfolio_id)
+def get_virtual_portfolio(
+    portfolio_id: int | None = None,
+    user: User | None = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    return get_virtual_portfolio_summary(db, portfolio_id=portfolio_id, user_id=user.id if user else None)
 
 
 @router.post("/virtual/order")
-def place_virtual_order(req: VirtualOrderRequest, db: Session = Depends(get_db)):
+def place_virtual_order(
+    req: VirtualOrderRequest,
+    user: User | None = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
     try:
         return execute_virtual_order(
             db,
@@ -88,14 +96,24 @@ def place_virtual_order(req: VirtualOrderRequest, db: Session = Depends(get_db))
             side=req.side,
             quantity=req.quantity,
             portfolio_id=req.portfolio_id,
+            user_id=user.id if user else None,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/virtual/reset")
-def reset_virtual(req: VirtualResetRequest, db: Session = Depends(get_db)):
+def reset_virtual(
+    req: VirtualResetRequest,
+    user: User | None = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
     try:
-        return reset_virtual_portfolio(db, portfolio_id=req.portfolio_id, initial_capital=req.initial_capital)
+        return reset_virtual_portfolio(
+            db,
+            portfolio_id=req.portfolio_id,
+            initial_capital=req.initial_capital,
+            user_id=user.id if user else None,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

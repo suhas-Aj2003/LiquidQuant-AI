@@ -3,14 +3,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.db.models import StockInstrument
 from app.db.session import get_db
 from app.services.forecasting import generate_forecast, sync_model_performance_to_db
 from app.services.market_data import (
-    fetch_and_store_history,
-    get_indian_market_status,
+    get_market_overview,
     get_quote_snapshot,
-    seed_instruments,
+    get_stock_history_payload,
+    list_instruments_filtered,
 )
 from app.services.news_sentiment import analyze_stock_news
 from app.services.technical_indicators import analyze_technical_indicators
@@ -24,53 +23,12 @@ def list_instruments(
     exchange: str = Query(default="", max_length=10),
     db: Session = Depends(get_db),
 ):
-    instruments = seed_instruments(db)
-    query_str = q.strip().lower()
-    exch = exchange.strip().upper()
-    out = []
-    for inst in instruments:
-        if exch and inst.exchange != exch:
-            continue
-        if query_str and (
-            query_str not in inst.symbol.lower()
-            and query_str not in inst.company_name.lower()
-            and query_str not in inst.sector.lower()
-        ):
-            continue
-        out.append({
-            "symbol": inst.symbol,
-            "display_symbol": inst.display_symbol,
-            "exchange": inst.exchange,
-            "segment": inst.segment,
-            "company_name": inst.company_name,
-            "sector": inst.sector,
-        })
-    return {"instruments": out}
+    return {"instruments": list_instruments_filtered(db, q=q, exchange=exchange)}
 
 
 @router.get("/overview")
 def market_overview(db: Session = Depends(get_db)):
-    seed_instruments(db)
-    mkt_status = get_indian_market_status()
-    benchmarks = []
-    for bm in ("^NSEI", "^BSESN"):
-        try:
-            benchmarks.append(get_quote_snapshot(db, bm))
-        except Exception as exc:
-            benchmarks.append({"symbol": bm, "error": str(exc)})
-
-    top_stocks = []
-    for sym in ("RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS"):
-        try:
-            top_stocks.append(get_quote_snapshot(db, sym))
-        except Exception as exc:
-            top_stocks.append({"symbol": sym, "error": str(exc)})
-
-    return {
-        "market_status": mkt_status,
-        "benchmarks": benchmarks,
-        "top_stocks": top_stocks,
-    }
+    return get_market_overview(db)
 
 
 @router.get("/quote/{symbol}")
@@ -89,29 +47,7 @@ def stock_history(
     db: Session = Depends(get_db),
 ):
     try:
-        res = fetch_and_store_history(db, symbol, period=period, force_refresh=force_refresh)
-        bars = [
-            {
-                "date": b.bar_timestamp.strftime("%Y-%m-%d"),
-                "open": b.open,
-                "high": b.high,
-                "low": b.low,
-                "close": b.close,
-                "volume": b.volume,
-            }
-            for b in res["bars"][-250:]
-        ]
-        return {
-            "symbol": res["instrument"].symbol,
-            "display_symbol": res["instrument"].display_symbol,
-            "exchange": res["instrument"].exchange,
-            "source": res["source"],
-            "data_mode": res["data_mode"],
-            "anomalies": res["anomalies"],
-            "market_status": res["market_status"],
-            "bar_count": len(bars),
-            "bars": bars,
-        }
+        return get_stock_history_payload(db, symbol, period=period, force_refresh=force_refresh)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

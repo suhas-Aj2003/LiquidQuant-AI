@@ -128,8 +128,9 @@ def rank_actions_with_simulation(
     }
 
     top = ranked[0]
+    top_friction_rs = top["friction_costs"]["total_friction_inr"] if top else 0
     explanation = (
-        f"After simulating 6 portfolio actions with ₹{total_friction_rs if top else 0} realistic brokerage/slippage friction, "
+        f"After simulating 6 portfolio actions with ₹{top_friction_rs} realistic brokerage/slippage friction, "
         f"'{top['action']}' ranked #1 (score {top['score']}) for a {risk_category} investor in a '{reg_label}' market. "
         "This is a transparent decision aid—no real trades are executed automatically."
     )

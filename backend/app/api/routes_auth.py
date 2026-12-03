@@ -3,70 +3,44 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.security import (
-    create_access_token,
-    get_current_user_optional,
-    get_current_user_required,
-    hash_password,
-    verify_password,
-)
-from app.db.models import StockInstrument, User, UserPreference, WatchlistItem
+from app.core.security import get_current_user_optional, get_current_user_required
+from app.db.models import User
 from app.db.session import get_db
 from app.schemas.requests import LoginRequest, PreferencesUpdateRequest, RegisterRequest, WatchlistAddRequest
-from app.services.market_data import get_or_create_instrument, get_quote_snapshot, seed_instruments
+from app.services.auth_service import (
+    add_user_watchlist_symbol,
+    authenticate_user_account,
+    get_user_watchlist_quotes,
+    register_user_account,
+    remove_user_watchlist_symbol,
+    serialize_user,
+    update_user_preferences_service,
+)
 
 router = APIRouter(tags=["Auth & Watchlist"])
 
 
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register_user(req: RegisterRequest, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.email == req.email.lower()).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="An account with this email already exists.")
-    user = User(
-        email=req.email.lower(),
-        full_name=req.full_name.strip(),
-        password_hash=hash_password(req.password),
-        role="investor",
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    pref = UserPreference(user_id=user.id, beginner_mode=True, preferred_exchange="NSE")
-    db.add(pref)
-    db.commit()
-
-    token = create_access_token(str(user.id), role=user.role)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {"id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role},
-    }
+    try:
+        return register_user_account(
+            db, email=req.email, full_name=req.full_name, password=req.password
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/auth/login")
 def login_user(req: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == req.email.lower()).first()
-    if not user or not verify_password(req.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-    token = create_access_token(str(user.id), role=user.role)
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {"id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role},
-    }
+    try:
+        return authenticate_user_account(db, email=req.email, password=req.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
 
 
 @router.get("/auth/me")
 def get_me(user: User = Depends(get_current_user_required)):
-    return {
-        "id": user.id,
-        "email": user.email,
-        "full_name": user.full_name,
-        "role": user.role,
-        "beginner_mode": user.preferences.beginner_mode if user.preferences else True,
-        "preferred_exchange": user.preferences.preferred_exchange if user.preferences else "NSE",
-    }
+    return serialize_user(user)
 
 
 @router.put("/auth/preferences")
@@ -75,32 +49,20 @@ def update_preferences(
     user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
 ):
-    pref = db.query(UserPreference).filter(UserPreference.user_id == user.id).first()
-    if not pref:
-        pref = UserPreference(user_id=user.id)
-        db.add(pref)
-    pref.beginner_mode = req.beginner_mode
-    pref.preferred_exchange = req.preferred_exchange
-    db.commit()
-    return {"beginner_mode": pref.beginner_mode, "preferred_exchange": pref.preferred_exchange}
+    try:
+        return update_user_preferences_service(
+            db,
+            user_id=user.id,
+            beginner_mode=req.beginner_mode,
+            preferred_exchange=req.preferred_exchange,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/watchlist")
 def get_watchlist(user: User | None = Depends(get_current_user_optional), db: Session = Depends(get_db)):
-    seed_instruments(db)
-    if user:
-        items = db.query(WatchlistItem).filter(WatchlistItem.user_id == user.id).all()
-        symbols = [db.query(StockInstrument).filter(StockInstrument.id == it.instrument_id).first().symbol for it in items]
-    else:
-        symbols = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ITC.NS"]
-
-    quotes = []
-    for sym in symbols:
-        try:
-            quotes.append(get_quote_snapshot(db, sym))
-        except Exception as exc:
-            quotes.append({"symbol": sym, "error": str(exc)})
-    return {"items": quotes}
+    return {"items": get_user_watchlist_quotes(db, user_id=user.id if user else None)}
 
 
 @router.post("/watchlist")
@@ -109,15 +71,7 @@ def add_watchlist(
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    inst = get_or_create_instrument(db, req.symbol)
-    if user:
-        exists = db.query(WatchlistItem).filter(
-            WatchlistItem.user_id == user.id, WatchlistItem.instrument_id == inst.id
-        ).first()
-        if not exists:
-            db.add(WatchlistItem(user_id=user.id, instrument_id=inst.id))
-            db.commit()
-    return {"added": inst.symbol, "quote": get_quote_snapshot(db, inst.symbol)}
+    return add_user_watchlist_symbol(db, symbol=req.symbol, user_id=user.id if user else None)
 
 
 @router.delete("/watchlist/{symbol}")
@@ -126,11 +80,4 @@ def remove_watchlist(
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    if user:
-        inst = db.query(StockInstrument).filter(StockInstrument.symbol == symbol.upper()).first()
-        if inst:
-            db.query(WatchlistItem).filter(
-                WatchlistItem.user_id == user.id, WatchlistItem.instrument_id == inst.id
-            ).delete()
-            db.commit()
-    return {"removed": symbol.upper()}
+    return remove_user_watchlist_symbol(db, symbol=symbol, user_id=user.id if user else None)

@@ -57,8 +57,12 @@ REGIME_POLICY_TABLE: Dict[str, Dict[str, Any]] = {
 }
 
 
-def evaluate_regime_controls(db: Session, benchmark_symbol: str = "^NSEI") -> Dict[str, Any]:
-    regime_info = detect_market_regime(db, benchmark_symbol)
+def evaluate_regime_controls(
+    db: Session,
+    benchmark_symbol: str = "^NSEI",
+    regime_info: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    regime_info = regime_info or detect_market_regime(db, benchmark_symbol)
     label = regime_info["regime_label"]
     policy = REGIME_POLICY_TABLE.get(label, REGIME_POLICY_TABLE["Sideways"])
 

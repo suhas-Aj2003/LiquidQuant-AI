@@ -18,9 +18,27 @@ def get_or_create_virtual_portfolio(
         vp = db.query(VirtualPortfolio).filter(VirtualPortfolio.id == portfolio_id).first()
         if vp:
             return vp
-    vp = db.query(VirtualPortfolio).order_by(VirtualPortfolio.id.asc()).first()
-    if vp:
-        return vp
+    if user_id is not None:
+        vp = (
+            db.query(VirtualPortfolio)
+            .filter(VirtualPortfolio.user_id == user_id)
+            .order_by(VirtualPortfolio.id.asc())
+            .first()
+        )
+        if vp:
+            return vp
+    else:
+        vp = (
+            db.query(VirtualPortfolio)
+            .filter(VirtualPortfolio.user_id.is_(None))
+            .order_by(VirtualPortfolio.id.asc())
+            .first()
+        )
+        if vp:
+            return vp
+        vp = db.query(VirtualPortfolio).order_by(VirtualPortfolio.id.asc()).first()
+        if vp:
+            return vp
     vp = VirtualPortfolio(
         user_id=user_id,
         name="Virtual Paper Portfolio (Simulation Only)",
@@ -43,6 +61,7 @@ def execute_virtual_order(
     side: str,
     quantity: float,
     portfolio_id: Optional[int] = None,
+    user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     side_u = side.strip().upper()
     if side_u not in ("BUY", "SELL"):
@@ -50,7 +69,7 @@ def execute_virtual_order(
     if quantity <= 0:
         raise ValueError("Order quantity must be positive.")
 
-    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id)
+    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id, user_id=user_id)
     quote = get_quote_snapshot(db, symbol)
     price = float(quote["price"])
     norm_symbol = quote["symbol"]
@@ -104,19 +123,28 @@ def execute_virtual_order(
     return get_virtual_portfolio_summary(db, vp.id)
 
 
-def reset_virtual_portfolio(db: Session, portfolio_id: Optional[int] = None, initial_capital: float = 1_000_000.0) -> Dict[str, Any]:
-    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id)
+def reset_virtual_portfolio(
+    db: Session,
+    portfolio_id: Optional[int] = None,
+    initial_capital: float = 1_000_000.0,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id, user_id=user_id)
     vp.initial_capital = initial_capital
     vp.cash_balance = initial_capital
     vp.realized_pnl = 0.0
     vp.holdings_json = {}
     db.query(VirtualTransaction).filter(VirtualTransaction.portfolio_id == vp.id).delete()
     db.commit()
-    return get_virtual_portfolio_summary(db, vp.id)
+    return get_virtual_portfolio_summary(db, vp.id, user_id=user_id)
 
 
-def get_virtual_portfolio_summary(db: Session, portfolio_id: Optional[int] = None) -> Dict[str, Any]:
-    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id)
+def get_virtual_portfolio_summary(
+    db: Session,
+    portfolio_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    vp = get_or_create_virtual_portfolio(db, portfolio_id=portfolio_id, user_id=user_id)
     holdings_list: List[Dict[str, Any]] = []
     market_value = 0.0
     unrealized_pnl = 0.0

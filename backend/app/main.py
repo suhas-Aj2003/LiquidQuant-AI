@@ -24,7 +24,7 @@ from app.api.ws import ws_router
 from app.core.config import get_settings
 from app.core.logging_config import logger
 from app.db.base import Base
-from app.db.session import ACTIVE_DB_BACKEND, SessionLocal, engine
+from app.db.session import ACTIVE_DB_BACKEND, DB_INIT_ERROR, SessionLocal, engine
 from app.services.forecasting import ARTIFACTS_DIR, sync_model_performance_to_db
 from app.services.market_data import get_quote_snapshot, seed_instruments
 
@@ -48,6 +48,8 @@ def _scheduled_market_refresh():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if engine is None:
+        raise RuntimeError(DB_INIT_ERROR or "Database engine is unavailable.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:

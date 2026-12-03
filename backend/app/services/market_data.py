@@ -291,8 +291,14 @@ def fetch_and_store_history(
             latest_retrieved = existing_bars[-1].retrieved_at
             if latest_retrieved.tzinfo is None:
                 latest_retrieved = latest_retrieved.replace(tzinfo=timezone.utc)
-            if (now - latest_retrieved).total_seconds() < settings.MARKET_DATA_CACHE_SECONDS * 15 and len(existing_bars) >= 60:
-                mkt_status = get_indian_market_status(now)
+            mkt_status = get_indian_market_status(now)
+            age_seconds = (now - latest_retrieved).total_seconds()
+            cache_window = (
+                settings.MARKET_DATA_CACHE_SECONDS * 15
+                if mkt_status["is_open"]
+                else max(settings.MARKET_DATA_CACHE_SECONDS * 240, 14400)
+            )
+            if age_seconds < cache_window and len(existing_bars) >= 60:
                 return {
                     "instrument": inst,
                     "bars": existing_bars,
@@ -478,3 +484,99 @@ def get_quote_snapshot(db: Session, symbol: str) -> Dict[str, Any]:
     }
     _MEMORY_QUOTE_CACHE[symbol.upper()] = (now_ts, payload)
     return payload
+
+
+def clear_quote_cache(symbol: Optional[str] = None) -> None:
+    if symbol:
+        _MEMORY_QUOTE_CACHE.pop(symbol.strip().upper(), None)
+    else:
+        _MEMORY_QUOTE_CACHE.clear()
+
+
+def list_instruments_filtered(db: Session, q: str = "", exchange: str = "") -> List[Dict[str, Any]]:
+    instruments = seed_instruments(db)
+    query_str = q.strip().lower()
+    exch = exchange.strip().upper()
+    out: List[Dict[str, Any]] = []
+    for inst in instruments:
+        if exch and inst.exchange != exch:
+            continue
+        if query_str and (
+            query_str not in inst.symbol.lower()
+            and query_str not in inst.company_name.lower()
+            and query_str not in inst.sector.lower()
+        ):
+            continue
+        out.append({
+            "symbol": inst.symbol,
+            "display_symbol": inst.display_symbol,
+            "exchange": inst.exchange,
+            "segment": inst.segment,
+            "company_name": inst.company_name,
+            "sector": inst.sector,
+        })
+    return out
+
+
+def get_market_overview(db: Session, force_refresh: bool = False) -> Dict[str, Any]:
+    seed_instruments(db)
+    if force_refresh:
+        clear_quote_cache()
+    mkt_status = get_indian_market_status()
+    benchmarks: List[Dict[str, Any]] = []
+    for bm in ("^NSEI", "^BSESN"):
+        try:
+            if force_refresh:
+                fetch_and_store_history(db, bm, period="6mo", force_refresh=True)
+            benchmarks.append(get_quote_snapshot(db, bm))
+        except Exception as exc:
+            benchmarks.append({"symbol": bm, "error": str(exc)})
+
+    top_stocks: List[Dict[str, Any]] = []
+    for sym in ("RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS"):
+        try:
+            if force_refresh:
+                fetch_and_store_history(db, sym, period="6mo", force_refresh=True)
+            top_stocks.append(get_quote_snapshot(db, sym))
+        except Exception as exc:
+            top_stocks.append({"symbol": sym, "error": str(exc)})
+
+    return {
+        "market_status": mkt_status,
+        "benchmarks": benchmarks,
+        "top_stocks": top_stocks,
+    }
+
+
+def get_stock_history_payload(
+    db: Session,
+    symbol: str,
+    period: str = "1y",
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    if force_refresh:
+        clear_quote_cache(symbol)
+    res = fetch_and_store_history(db, symbol, period=period, force_refresh=force_refresh)
+    bars = [
+        {
+            "date": b.bar_timestamp.strftime("%Y-%m-%d"),
+            "open": b.open,
+            "high": b.high,
+            "low": b.low,
+            "close": b.close,
+            "volume": b.volume,
+        }
+        for b in res["bars"][-250:]
+    ]
+    return {
+        "symbol": res["instrument"].symbol,
+        "display_symbol": res["instrument"].display_symbol,
+        "exchange": res["instrument"].exchange,
+        "source": res["source"],
+        "data_mode": res["data_mode"],
+        "anomalies": res["anomalies"],
+        "provider_error": res.get("provider_error"),
+        "market_status": res["market_status"],
+        "bar_count": len(bars),
+        "bars": bars,
+    }
