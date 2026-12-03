@@ -17,7 +17,8 @@
 ## 2. Primary Cloud Deployment: Streamlit Community Cloud
 1. Push repository to GitHub (`.gitignore` excludes `.streamlit/secrets.toml`, `.env`, and `*.db`).
 2. On [share.streamlit.io](https://share.streamlit.io), select your repository, branch `main`, and main file path `streamlit_app.py`.
-3. Under **Advanced settings**, choose Python `3.12` or `3.13` and configure **Secrets** matching `.streamlit/secrets.toml.example`.
+3. Under **Advanced settings**, explicitly select **Python `3.12`** (recommended; `3.13` also works) and configure **Secrets** matching `.streamlit/secrets.toml.example`.
+   > **Why Python `3.12` must be selected in Advanced settings:** Streamlit Community Cloud currently defaults to Python `3.14.10` and ignores repo files like `.python-version` (kept only for local `uv`/`pyenv` alignment) and `runtime.txt`. Because `tensorflow-cpu==2.21.0`, `numpy==2.2.5`, and `pandas==2.2.3` only ship wheels up to Python `3.13`, deploying on `3.14.10` fails during dependency installation. If an existing app was provisioned on `3.14.x`, delete it from the Streamlit Cloud dashboard and redeploy it with Python `3.12` chosen in **Advanced settings**.
 4. Root `requirements.txt` installs `streamlit`, `plotly`, `SQLAlchemy`, `alembic`, `psycopg[binary]`, `scikit-learn==1.6.1`, `xgboost`, `tensorflow-cpu==2.21.0` (on Linux), `keras==3.14.1`, `networkx`, `scipy`, `statsmodels`, and `yfinance`. No `packages.txt` OS apt packages are required.
 
 ## 3. Optional Separate FastAPI + WebSocket Hosting

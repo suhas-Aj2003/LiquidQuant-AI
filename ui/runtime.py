@@ -49,9 +49,30 @@ def get_cached_ml_bundle() -> Dict[str, Any]:
 
 
 @st.cache_resource(show_spinner=False)
+def _finalize_startup_once() -> Dict[str, Any]:
+    """Run one-time post-schema startup seeding and ML performance sync once DB is ready."""
+    db = SessionLocal()
+    try:
+        seed_instruments(db)
+        try:
+            sync_model_performance_to_db(db)
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+    return {
+        "ready": True,
+        "schema_ready": True,
+        "diagnostics": get_db_diagnostics(),
+        "error": None,
+    }
+
+
 def initialize_application_once() -> Dict[str, Any]:
     """
-    One-time process startup check.
+    Process startup check.
+    - Never caches transient connection failures or unmigrated schema errors permanently.
     - Never runs Alembic migrations on every Streamlit rerun.
     - Never silently falls back to SQLite in production.
     - Bootstraps local SQLite dev tables automatically only when in dev SQLite mode.
@@ -81,22 +102,10 @@ def initialize_application_once() -> Dict[str, Any]:
                 ),
             }
 
-    db = SessionLocal()
-    try:
-        seed_instruments(db)
-        try:
-            sync_model_performance_to_db(db)
-        except Exception:
-            pass
-    finally:
-        db.close()
+    return _finalize_startup_once()
 
-    return {
-        "ready": True,
-        "schema_ready": True,
-        "diagnostics": get_db_diagnostics(),
-        "error": None,
-    }
+
+initialize_application_once.clear = _finalize_startup_once.clear
 
 
 @contextmanager
@@ -253,6 +262,8 @@ def run_db_schema_upgrade_once() -> Tuple[bool, str]:
     settings = get_settings()
     env = os.environ.copy()
     env["DATABASE_URL"] = settings.normalized_database_url
+    env["ENVIRONMENT"] = settings.ENVIRONMENT
+    env["DEV_SQLITE_FALLBACK"] = "true" if settings.DEV_SQLITE_FALLBACK else "false"
     res = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=str(BACKEND_DIR),
@@ -265,6 +276,7 @@ def run_db_schema_upgrade_once() -> Tuple[bool, str]:
         return False, sanitize_db_error(res.stderr or res.stdout or "Alembic migration failed.")
     reinitialize_database_engine()
     initialize_application_once.clear()
+    _finalize_startup_once()
     return True, "Alembic migrations applied and instruments seeded successfully."
 
 

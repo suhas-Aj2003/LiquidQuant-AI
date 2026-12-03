@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import platform
+import sys
+
 import streamlit as st
 
 from app.core.config import get_settings
@@ -16,6 +19,7 @@ from ui.runtime import (
     db_session,
     get_active_user,
     get_cached_ml_bundle,
+    initialize_application_once,
     run_db_schema_upgrade_once,
     safe_service_call,
     set_authenticated_session,
@@ -158,19 +162,31 @@ def render() -> None:
             "Alembic migrations never run automatically on every Streamlit rerun. "
             "Run `python scripts/init_db.py` (or `cd backend && alembic upgrade head`) during deployment, or trigger once here with Admin authorization."
         )
+        upgrade_notice = st.session_state.pop("db_upgrade_notice", None)
+        if upgrade_notice:
+            st.success(upgrade_notice)
         if st.button(
             "Run Controlled Alembic Upgrade (`alembic upgrade head`)",
             disabled=not st.session_state.get("admin_verified", False),
         ):
             ok, msg = run_db_schema_upgrade_once()
             if ok:
-                st.success(msg)
+                st.session_state["db_upgrade_notice"] = msg
+                st.rerun()
             else:
                 st.error(msg)
 
     # 4. System Diagnostics & Cloud Readiness
     with tab_diag:
         diag = get_db_diagnostics()
+        py_ver = platform.python_version()
+        py_ok = (3, 10) <= sys.version_info[:2] <= (3, 13)
+        if not py_ok:
+            st.error(
+                f"Incompatible Python Runtime detected (`{py_ver}`). `tensorflow-cpu==2.21.0`, `numpy==2.2.5`, and `pandas==2.2.3` require Python `3.12` (recommended) or `3.13`. "
+                "On Streamlit Community Cloud, delete and redeploy the app while selecting Python `3.12` under Advanced settings."
+            )
+
         k1, k2, k3, k4 = st.columns(4)
         with k1:
             render_kpi_card("Database Backend", diag["backend"].upper(), tone="positive" if diag["connected"] else "negative")
@@ -186,6 +202,7 @@ def render() -> None:
 
         if st.button("Re-test Database Connection"):
             reinitialize_database_engine()
+            initialize_application_once.clear()
             st.rerun()
 
         st.subheader("ML Model Artifacts Status")
@@ -223,7 +240,10 @@ def render() -> None:
             "Market updates are served via validated `@st.cache_data(ttl=60)` + optional 60s Streamlit `@st.fragment` polling and DB freshness caching (`market_data.py`). "
             "The original FastAPI REST & WebSocket server remains preserved under `backend/app/` for optional standalone hosting."
         )
-        st.caption(f"Runtime Environment: `{settings.ENVIRONMENT}` | Cache TTL: `{settings.MARKET_DATA_CACHE_SECONDS}s`")
+        st.caption(
+            f"Python Runtime: `{py_ver}` ({'Supported: 3.10–3.13' if py_ok else 'Unsupported >=3.14'}) | "
+            f"Runtime Environment: `{settings.ENVIRONMENT}` | Cache TTL: `{settings.MARKET_DATA_CACHE_SECONDS}s`"
+        )
 
 
 if __name__ == "__main__":

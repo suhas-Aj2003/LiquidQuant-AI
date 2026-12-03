@@ -102,6 +102,10 @@ def analyze_stock_news(db: Session, symbol: str, limit: int = 12, force_refresh:
                 elif isinstance(pub_raw, str):
                     try:
                         pub_dt = datetime.fromisoformat(pub_raw.replace("Z", "+00:00"))
+                        if pub_dt.tzinfo is None:
+                            pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                        else:
+                            pub_dt = pub_dt.astimezone(timezone.utc)
                     except Exception:
                         pub_dt = now
                 else:
@@ -131,7 +135,11 @@ def analyze_stock_news(db: Session, symbol: str, limit: int = 12, force_refresh:
                         src = getattr(src_obj, "title", "Google News RSS") if src_obj else "Google News RSS"
                         pub_str = getattr(entry, "published", "")
                         try:
-                            pub_dt = parsedate_to_datetime(pub_str).astimezone(timezone.utc)
+                            pub_dt = parsedate_to_datetime(pub_str)
+                            if pub_dt.tzinfo is None:
+                                pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                            else:
+                                pub_dt = pub_dt.astimezone(timezone.utc)
                         except Exception:
                             pub_dt = now
                         raw_items.append({
@@ -143,10 +151,18 @@ def analyze_stock_news(db: Session, symbol: str, limit: int = 12, force_refresh:
             except Exception:
                 pass
 
-        # Deduplicate and persist
-        seen_hashes = {
-            r[0] for r in db.query(NewsSentiment.content_hash).filter(NewsSentiment.instrument_id == inst.id).all()
-        }
+        # Deduplicate globally against uq_news_content_hash and persist
+        candidate_hashes = {_make_hash(item["title"], item["source"]) for item in raw_items}
+        seen_hashes = (
+            {
+                r[0]
+                for r in db.query(NewsSentiment.content_hash)
+                .filter(NewsSentiment.content_hash.in_(candidate_hashes))
+                .all()
+            }
+            if candidate_hashes
+            else set()
+        )
         session_hashes = set()
 
         for item in raw_items:

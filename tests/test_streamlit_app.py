@@ -452,3 +452,70 @@ def test_06_remaining_interactive_features_and_st_secrets_resolution():
         assert not at.exception
         assert not at.error
 
+
+def test_07_cloud_deployment_hardening():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from streamlit.runtime.secrets import AttrDict
+
+    from app.core.config import Settings
+    from app.db.models import NewsSentiment
+    from app.services.news_sentiment import analyze_stock_news
+    from ui.runtime import initialize_application_once
+
+    # 1. Nested Streamlit AttrDict [database] / [auth] secrets and psycopg2 normalization
+    nested_secrets = AttrDict({
+        "database": AttrDict({
+            "DATABASE_URL": "postgresql+psycopg2://secuser:secpass@db.cloud.internal:5432/cloud_db?sslmode=require",
+        }),
+        "auth": AttrDict({
+            "JWT_SECRET_KEY": "nested-jwt-secret-key-for-testing-32chars",
+            "API_ADMIN_KEY": "nested-admin-key-777",
+        }),
+    })
+    prev_db = os.environ.get("DATABASE_URL")
+    try:
+        os.environ.pop("DATABASE_URL", None)
+        with patch("streamlit.secrets", nested_secrets):
+            s = Settings()
+            assert s.normalized_database_url == "postgresql+psycopg://secuser:secpass@db.cloud.internal:5432/cloud_db?sslmode=require"
+            assert s.JWT_SECRET_KEY == "nested-jwt-secret-key-for-testing-32chars"
+            assert s.API_ADMIN_KEY == "nested-admin-key-777"
+            assert s.has_external_database_secret is True
+    finally:
+        if prev_db is not None:
+            os.environ["DATABASE_URL"] = prev_db
+
+    # 2. Cross-symbol NewsSentiment deduplication and naive pubDate handling (no IntegrityError / TypeError)
+    shared_news = [
+        {
+            "content": {
+                "title": "Nifty surges on strong RBI liquidity outlook",
+                "provider": {"displayName": "MarketWire"},
+                "pubDate": "2026-12-01T10:30:00",  # naive ISO timestamp
+                "canonicalUrl": {"url": "https://example.com/rbi-news"},
+            }
+        }
+    ]
+    fake_ticker_cls = lambda _sym: SimpleNamespace(news=shared_news)
+    db = SessionLocal()
+    try:
+        with patch("app.services.news_sentiment.yf.Ticker", side_effect=fake_ticker_cls):
+            res1 = analyze_stock_news(db, "RELIANCE.NS", limit=5, force_refresh=True)
+            res2 = analyze_stock_news(db, "TCS.NS", limit=5, force_refresh=True)
+            assert res1["article_count"] >= 1
+            assert isinstance(res2["articles"], list)
+            assert db.query(NewsSentiment).filter(NewsSentiment.title == "Nifty surges on strong RBI liquidity outlook").count() == 1
+    finally:
+        db.close()
+
+    # 3. initialize_application_once must not permanently cache ready=False on transient DB failure
+    initialize_application_once.clear()
+    with patch("ui.runtime.get_db_diagnostics", return_value={"connected": False, "backend": "unavailable", "tables_count": 0, "error": "transient timeout"}):
+        failed = initialize_application_once()
+        assert failed["ready"] is False
+    recovered = initialize_application_once()
+    assert recovered["ready"] is True
+
+

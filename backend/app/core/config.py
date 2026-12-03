@@ -1,4 +1,5 @@
 import os
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, List, Optional
@@ -21,7 +22,7 @@ def _read_streamlit_secret(key: str) -> Optional[str]:
             val = secrets[key]
             return str(val) if val is not None else None
         for section in ("database", "auth", "app"):
-            if section in secrets and isinstance(secrets[section], dict) and key in secrets[section]:
+            if section in secrets and isinstance(secrets[section], Mapping) and key in secrets[section]:
                 val = secrets[section][key]
                 return str(val) if val is not None else None
     except Exception:
@@ -113,6 +114,8 @@ class Settings(BaseSettings):
             return "postgresql+psycopg://" + url[len("postgres://") :]
         if url.startswith("postgresql://"):
             return "postgresql+psycopg://" + url[len("postgresql://") :]
+        if url.startswith("postgresql+psycopg2://"):
+            return "postgresql+psycopg://" + url[len("postgresql+psycopg2://") :]
         return url
 
     @property

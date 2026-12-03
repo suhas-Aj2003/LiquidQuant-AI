@@ -93,7 +93,7 @@ An intelligent **NSE/BSE Stock Market Investment Planning and Predictive Analysi
 ## Local Setup & Running the Streamlit Application
 
 ```bash
-# 1. Create and activate virtual environment (Python 3.12 or 3.13)
+# 1. Create and activate virtual environment (Python 3.12 recommended; 3.13 also supported; 3.14 NOT supported)
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Linux/macOS: source .venv/bin/activate
@@ -147,7 +147,7 @@ Streamlit Community Cloud storage is ephemeral; never rely on SQLite in producti
 3. Select your GitHub **Repository** and **Branch** (`main`).
 4. Set **Main file path** to: `streamlit_app.py`.
 5. Open **Advanced settings**:
-   - Select **Python version**: `3.12` or `3.13` (both match `tensorflow-cpu==2.21.0` and `scikit-learn==1.6.1`).
+   - Select **Python version**: **`3.12`** (recommended; `3.13` is also compatible). **Important:** Streamlit Community Cloud currently defaults to Python `3.14.10` and **ignores** `.python-version` / `runtime.txt`; `tensorflow-cpu==2.21.0`, `numpy==2.2.5`, and `pandas==2.2.3` do not provide Python `3.14` wheels. If your app was already created on `3.14.x`, delete the app on Streamlit Community Cloud and redeploy it with Python `3.12` selected in **Advanced settings**.
    - Paste your production secrets in **Secrets** (see `.streamlit/secrets.toml.example`):
      ```toml
      ENVIRONMENT = "production"

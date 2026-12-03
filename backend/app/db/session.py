@@ -15,10 +15,13 @@ def sanitize_db_error(exc: Any) -> str:
     """Redact credentials, passwords, and secrets from exception messages."""
     msg = str(exc) if exc is not None else "Unknown database error"
     msg = _CREDENTIAL_URL_RE.sub(r"\1:***@", msg)
-    settings = get_settings()
-    for secret_val in (settings.DATABASE_URL, settings.JWT_SECRET_KEY, settings.API_ADMIN_KEY):
-        if secret_val and len(secret_val) > 6 and secret_val in msg:
-            msg = msg.replace(secret_val, "***REDACTED***")
+    try:
+        settings = get_settings()
+        for secret_val in (settings.DATABASE_URL, settings.JWT_SECRET_KEY, settings.API_ADMIN_KEY):
+            if secret_val and len(secret_val) > 6 and secret_val in msg:
+                msg = msg.replace(secret_val, "***REDACTED***")
+    except Exception:
+        pass
     return msg
 
 
@@ -44,7 +47,7 @@ def _build_engine() -> Tuple[Optional[Engine], str, Optional[str]]:
                 pool_size=5,
                 max_overflow=10,
                 pool_recycle=300,
-                connect_args={"connect_timeout": 5 if strict_mode else 2},
+                connect_args={"connect_timeout": 10 if strict_mode else 2},
             )
             with eng.connect() as conn:
                 conn.execute(text("SELECT 1"))

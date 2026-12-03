@@ -1,4 +1,6 @@
 # LiquidQuant AI — Root Deployment Dependencies (Streamlit Community Cloud + Core Engines)
+# Supported Python versions: 3.12 (recommended) or 3.13 (NOT compatible with Python 3.14)
+# On Streamlit Community Cloud, select Python 3.12 under Advanced settings before deploying.
 streamlit>=1.42.0,<2.0.0
 plotly>=5.24.0,<7.0.0
 
